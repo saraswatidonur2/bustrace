@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BusTrace</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BusTrace AI</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
@@ -11,7 +11,7 @@ button{background:#0b2752;color:#fff;cursor:pointer}header button{border-color:#
 .plate{font-size:1.3rem;text-transform:uppercase;background:#ffd43b;border:3px solid #111;color:#111;font-weight:700}
 .live{color:#107a3e}.delayed{color:#b85c00}.unavailable,.red{color:#c0262c}
 </style>
-<header><b>BusTrace</b><button onclick="show('home')">Track</button><button onclick="show('city')">By city</button><button onclick="show('plan')">Plan and offline</button><button id="dash" hidden onclick="show(me.role)">Dashboard</button><button id="auth" onclick="me?logout():show('login')">Log in</button></header>
+<header><b>BusTrace AI</b><button onclick="show('home')">Track</button><button onclick="show('city')">By city</button><button onclick="show('plan')">Plan and offline</button><button id="dash" hidden onclick="show(me.role)">Dashboard</button><button id="auth" onclick="me?logout():show('login')">Log in</button></header>
 <main><div id="view"></div><div id="map"></div><div id="info"></div></main>
 <script>
 let me=JSON.parse(sessionStorage.me||'null'),timer,watch,map,layer,lastReg;
@@ -28,7 +28,7 @@ ${l?`Last position: ${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}<br>Updated: ${new D
 Arrival at destination: ${b.eta?'about '+b.eta+' min (estimate)':'not enough data'}</p><p>Arrival at stops (estimates):<br>${s?s.map((x,i)=>esc(x.name)+': '+(b.stopEta[i]!=null?'about '+b.stopEta[i]+' min':'no estimate')).join('<br>'):'none'}</p></section>`};
 function show(p){clearInterval(timer);$('info').innerHTML='';$('dash').hidden=!me||me.role==='public';$('auth').textContent=me?'Log out':'Log in';
  $('map').style.display=['home','officer','admin'].includes(p)?'':'none';
- if(p==='home'){$('view').innerHTML=`<section><h1>Where is your bus?</h1><p>Know your bus. Track your journey. Travel with confidence.</p>
+ if(p==='home'){$('view').innerHTML=`<section><h1>Where is your bus?</h1><p>Smart Local Bus Tracking and Boarding Intelligence System.<br>Track your bus. Predict your boarding. Reach your destination.</p>
  <input id="reg" class="plate" placeholder="KA09AB1234"> <button onclick="search(v('reg'))">Search</button><div id="extra"></div></section>`;
   draw([]);map?.invalidateSize();run(async()=>{const r=await api('routes'),h=JSON.parse(localStorage.recent||'[]');$('extra').innerHTML='<p>Routes: '+r.map(x=>esc(x.name)).join(', ')+'</p>'+h.map(x=>`<button onclick="search('${esc(x)}')">${esc(x)}</button> `).join('')});
   $('info').innerHTML=`<div id="result"></div><section><h3>Report an incident</h3><input id="rr" placeholder="Bus number"><textarea id="rt" placeholder="What happened?"></textarea><button onclick="report(v('rr'),v('rt'))">Send report</button></section>
@@ -62,7 +62,7 @@ function pick(i){const l=fleet.find(b=>b.id===i).location;l?map.setView([l.lat,l
 function resolveR(id){run(async()=>{await api('resolve',{id});officer()})}
 function admin(){run(async()=>{const d=await api('admin');draw([]);map?.invalidateSize();$('view').innerHTML=`<section><h2>Add user</h2><input id="nu" placeholder="Username"> <input id="np" type="password" placeholder="Password"> <select id="nr"><option>driver<option>officer<option>public<option>admin</select> <button onclick="add('addUser',{username:v('nu'),password:v('np'),role:v('nr')})">Add user</button></section>
  <section><h2>Add route</h2><input id="rn" placeholder="Route name"> <input id="rc" placeholder="City"><textarea id="rs" rows="4" placeholder="One stop per line: name,latitude,longitude"></textarea><button onclick="add('addRoute',{name:v('rn'),city:v('rc'),stops:v('rs')})">Add route</button></section>
- <section><h2>Register bus</h2><input id="br" placeholder="Registration number"> <input id="bt" placeholder="Bus type"> <select id="bo">${d.routes.map(r=>`<option value="${r.id}">${esc(r.name)}`).join('')}</select> <select id="bd"><option value="">No driver${d.users.filter(u=>u.role==='driver').map(u=>`<option value="${u.id}">${esc(u.username)}`).join('')}</select> <input id="bp" placeholder="Passes: student,senior,monthly"> <input id="bf" type="number" placeholder="Fare ₹"> <input id="bm" placeholder="Usual times"> <button onclick="add('addBus',{passes:v('bp'),fare:v('bf'),times:v('bm'),reg:v('br'),type:v('bt'),routeId:v('bo'),driverId:v('bd')})">Register bus</button></section>
+ <section><h2>Register bus</h2><input id="br" placeholder="Registration number"> <input id="bt" placeholder="Bus type"> <select id="bo">${d.routes.map(r=>`<option value="${r.id}">${esc(r.name)}`).join('')}</select> <select id="bd"><option value="">No driver${d.users.filter(u=>u.role==='driver').map(u=>`<option value="${u.id}">${esc(u.username)}`).join('')}</select> <input id="bp" placeholder="Passes: student,senior,monthly"> <input id="bf" type="number" placeholder="Fare ₹"> <input id="bm" placeholder="Usual times"> <input id="bc" type="number" placeholder="Capacity"> <button onclick="add('addBus',{capacity:v('bc'),passes:v('bp'),fare:v('bf'),times:v('bm'),reg:v('br'),type:v('bt'),routeId:v('bo'),driverId:v('bd')})">Register bus</button></section>
  <section><h3>Users</h3>${d.users.map(u=>esc(u.username)+' ('+u.role+')').join(', ')}</section>`})}
 function add(p,d){run(async()=>{await api(p,d);alert('Saved');admin()})}
 const T={en:['Find your bus','City','From','To'],hi:['अपनी बस खोजें','शहर','कहाँ से','कहाँ तक'],kn:['ನಿಮ್ಮ ಬಸ್ ಹುಡುಕಿ','ನಗರ','ಎಲ್ಲಿಂದ','ಎಲ್ಲಿಗೆ'],ta:['உங்கள் பேருந்தைத் தேடுங்கள்','நகரம்','எங்கிருந்து','எங்கு'],te:['మీ బస్సును కనుగొనండి','నగరం','ఎక్కడి నుండి','ఎక్కడికి'],ml:['നിങ്ങളുടെ ബസ് കണ്ടെത്തൂ','നഗരം','എവിടെ നിന്ന്','എവിടേക്ക്'],mr:['तुमची बस शोधा','शहर','कुठून','कुठे'],bn:['আপনার বাস খুঁজুন','শহর','কোথা থেকে','কোথায়'],gu:['તમારી બસ શોધો','શહેર','ક્યાંથી','ક્યાં'],pa:['ਆਪਣੀ ਬੱਸ ਲੱਭੋ','ਸ਼ਹਿਰ','ਕਿੱਥੋਂ','ਕਿੱਥੇ'],or:['ଆପଣଙ୍କ ବସ୍ ଖୋଜନ୍ତୁ','ସହର','କେଉଁଠାରୁ','କେଉଁଠାକୁ'],as:['আপোনাৰ বাছ বিচাৰক','চহৰ','ক’ৰ পৰা','ক’লৈ'],ur:['اپنی بس تلاش کریں','شہر','کہاں سے','کہاں تک']};
@@ -71,10 +71,12 @@ const base=show;show=p=>{base(p);if(p==='city'){$('map').style.display='';city()
 async function notice(p){const n=await api('notices');$('notice')?.remove();if(!['home','city','officer'].includes(p))return;
  $('view').insertAdjacentHTML('afterbegin',`<div id="notice">${n.map(x=>`<p class="delayed">${esc(x.text)}</p>`).join('')}${p==='officer'?'<input id="an" placeholder="Announcement"> <button onclick="announce()">Publish</button>':''}</div>`)}
 function announce(){run(async()=>{await api('announce',{text:v('an')});show('officer')})}
-const opts=a=>'<option value="">Any'+a.map(x=>`<option value="${esc(x)}">${esc(x)}`).join('');
+const PN={'kn': 'ಯಾವುದಾದರೂ|ಬೆಂಗಳೂರು|ಮೆಜೆಸ್ಟಿಕ್|ಟೌನ್ ಹಾಲ್|ಲಾಲ್\u200cಬಾಗ್|ಜಯನಗರ|ಡಬಲ್ ರಸ್ತೆ|ಬನಶಂಕರಿ', 'hi': 'कोई भी|बेंगलुरु|मैजेस्टिक|टाउन हॉल|लालबाग|जयनगर|डबल रोड|बनशंकरी', 'mr': 'कोणतेही|बेंगळुरू|मॅजेस्टिक|टाऊन हॉल|लालबाग|जयनगर|डबल रोड|बनशंकरी', 'ta': 'ஏதேனும்|பெங்களூரு|மெஜஸ்டிக்|டவுன் ஹால்|லால்பாக்|ஜெயநகர்|டபுள் ரோடு|பனசங்கரி', 'te': 'ఏదైనా|బెంగళూరు|మెజెస్టిక్|టౌన్ హాల్|లాల్\u200cబాగ్|జయనగర్|డబుల్ రోడ్|బనశంకరి', 'ml': 'ഏതും|ബെംഗളൂരു|മജസ്റ്റിക്|ടൗൺ ഹാൾ|ലാൽബാഗ്|ജയനഗർ|ഡബിൾ റോഡ്|ബനശങ്കരി', 'bn': 'যেকোনো|বেঙ্গালুরু|ম্যাজেস্টিক|টাউন হল|লালবাগ|জয়নগর|ডাবল রোড|বনশঙ্করী', 'as': 'যিকোনো|বেংগালুৰু|মেজেষ্টিক|টাউন হল|লালবাগ|জয়নগৰ|ডাবল ৰোড|বনশংকৰী', 'gu': 'કોઈપણ|બેંગલુરુ|મેજેસ્ટિક|ટાઉન હોલ|લાલબાગ|જયનગર|ડબલ રોડ|બનશંકરી', 'pa': 'ਕੋਈ ਵੀ|ਬੈਂਗਲੁਰੂ|ਮੈਜੇਸਟਿਕ|ਟਾਊਨ ਹਾਲ|ਲਾਲਬਾਗ|ਜੈਨਗਰ|ਡਬਲ ਰੋਡ|ਬਨਸ਼ੰਕਰੀ', 'or': 'ଯେକୌଣସି|ବେଙ୍ଗାଲୁରୁ|ମେଜେଷ୍ଟିକ୍|ଟାଉନ ହଲ୍|ଲାଲବାଗ|ଜୟନଗର|ଡବଲ ରୋଡ୍|ବନଶଙ୍କରୀ', 'ur': 'کوئی بھی|بنگلورو|میجسٹک|ٹاؤن ہال|لال باغ|جیا نگر|ڈبل روڈ|بنشنکری'};
+const place=x=>{const r=PN[localStorage.lang];if(!r)return x;const i=['Any','Bengaluru','Majestic','Town Hall','Lalbagh','Jayanagar','Double Road','Banashankari'].indexOf(x.replace(' (demo)',''));return i<0?x:r.split('|')[i]};
+const opts=a=>'<option value="">'+place('Any')+a.map(x=>`<option value="${esc(x)}">${esc(place(x))}`).join('');
 function city(){run(async()=>{const routes=await api('routes'),lang=localStorage.lang||'en',t=T[lang];
  $('view').innerHTML=`<section dir="${lang==='ur'?'rtl':'ltr'}"><select onchange="localStorage.lang=this.value;show('city')">${Object.keys(T).map(k=>`<option value="${k}" ${k===lang?'selected':''}>${NAMES[k]}`).join('')}</select><h1>${t[0]}</h1>
- <label>${t[1]} <select id="cc">${[...new Set(routes.map(r=>r.city).filter(Boolean))].map(c=>`<option>${esc(c)}`).join('')}</select></label><br><label>${t[2]} <select id="cf"></select></label> <label>${t[3]} <select id="ct"></select></label></section>`;
+ <label>${t[1]} <select id="cc">${[...new Set(routes.map(r=>r.city).filter(Boolean))].map(c=>`<option value="${esc(c)}">${esc(place(c))}`).join('')}</select></label><br><label>${t[2]} <select id="cf"></select></label> <label>${t[3]} <select id="ct"></select></label></section>`;
  const fill=()=>{const s=opts([...new Set(routes.filter(r=>r.city===v('cc')).flatMap(r=>r.stops.map(s=>s.name)))]);$('cf').innerHTML=s;$('ct').innerHTML=s};
  let fitted;const go=async()=>{const q={city:v('cc'),from:v('cf'),to:v('ct')},list=await api('find',q);if(!$('cc'))return;draw(list);
   if(fitted!==q.city&&list[0]){map?.fitBounds(list[0].route.stops.map(s=>[s.lat,s.lng]));fitted=q.city}
@@ -105,25 +107,36 @@ const before=show;show=p=>{before(p);if(p==='plan')planner()};
 const load=k=>JSON.parse(localStorage[k]||'null');
 const os=search;search=r=>{const c=load('count')||{},x=r.toUpperCase().replace(/[^A-Z0-9]/g,'');c[x]=(c[x]||0)+1;localStorage.count=JSON.stringify(c);os(r)};
 const km=(a,b)=>Math.hypot(a.lat-b.lat,(a.lng-b.lng)*Math.cos(a.lat*Math.PI/180))*111.32;
-let data=[];
+let data=[],skip='',offline=false;
+function predict(l){if(offline)return{level:'Unknown',why:['offline, no current data']};
+ const b=l.b,d=b.demand?.[l.from]||{now:0,usual:0},want=Math.max(d.now,d.usual),h=new Date().getHours(),peak=(h>=8&&h<11)||(h>=17&&h<20);
+ if(!b.occupancy)return{level:'Unknown',why:['the driver has not reported crowd level recently',...(want?[want+' passenger reports at this stop']:[])]};
+ const occ={empty:.25,moderate:.65,full:.97}[b.occupancy],left=Math.round(b.capacity*(1-occ)),why=['estimated '+b.occupancy+' bus, about '+left+' places left'];
+ if(d.now)why.push(d.now+' reported waiting now');if(d.usual)why.push('usually busy at this hour');if(peak)why.push('peak hour');if(b.simulated||b.id==='b2'||b.id==='b3')why.push('sample demo crowd data');
+ return{level:occ>.9||want>left?'Unlikely':occ>.5||want>left/2||peak?'Possible':'Likely',why}}
+function advice(r,all){const p=predict(r[0]);if(p.level==='Likely'||p.level==='Possible')return'Wait for this bus';if(p.level==='Unknown')return'Ask the conductor about space';
+ const alt=all.find(x=>x[0].b.reg!==r[0].b.reg&&predict(x[0]).level!=='Unlikely');return alt?'Consider '+alt[0].b.reg+' instead':'No better option found. Wait for the next bus'}
+function waiting(stop){run(async()=>{await api('waiting',{stop});alert('Thanks, recorded')})}
+function missed(stop,reg){run(async()=>{await api('waiting',{stop,missed:true});data=await api('data');skip=reg;$('pf').value=stop;plan()})}
 function passOf(b){const p=load('pass');if(!p)return'Check with conductor';if(p.expiry&&new Date(p.expiry+'T23:59')<new Date())return'Pass expired';if(!b.passes.length||p.type==='other')return'Check with conductor';return(!p.city||p.city===b.route.city)&&b.passes.includes(p.type)?'Pass valid':'Pass not valid'}
 async function planner(){$('view').innerHTML='<p>Loading…</p>';let saved='';
- try{data=await api('data');localStorage.data=JSON.stringify({at:Date.now(),data})}catch(e){const s=load('data');if(!s){$('view').innerHTML='<section>No saved data. Open this page once with internet.</section>';return}data=s.data.map(b=>({...b,status:'unavailable',stopEta:[]}));saved=`<p class="delayed">Offline. Saved ${new Date(s.at).toLocaleString()}. No live updates.</p>`}
+ offline=false;try{data=await api('data');localStorage.data=JSON.stringify({at:Date.now(),data})}catch(e){offline=true;const s=load('data');if(!s){$('view').innerHTML='<section>No saved data. Open this page once with internet.</section>';return}data=s.data.map(b=>({...b,status:'unavailable',stopEta:[]}));saved=`<p class="delayed">Offline. Saved ${new Date(s.at).toLocaleString()}. No live updates.</p>`}
  const stops=[...new Set(data.flatMap(b=>b.route?b.route.stops.map(s=>s.name):[]))],o=stops.map(s=>`<option value="${esc(s)}">${esc(s)}`).join(''),p=load('pass')||{},days=p.expiry?Math.ceil((new Date(p.expiry+'T23:59')-Date.now())/864e5):null;
  const c=load('count')||{},top=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],daily=load('daily')||top,d=data.find(b=>b.reg===daily);
- $('view').innerHTML=`${saved}<section><h2>Plan a journey</h2>From <select id="pf">${o}</select> To <select id="pt">${o}</select><br><label><input type="checkbox" id="only"> Only buses my pass covers</label> <button onclick="plan()">Find buses</button><div id="options"></div></section>
+ $('view').innerHTML=`${saved}<section><h2>Plan a journey</h2>From <select id="pf">${o}</select> To <select id="pt">${o}</select><br><label><input type="checkbox" id="only"> Only buses my pass covers</label> <button onclick="skip='';plan()">Find buses</button><div id="options"></div></section>
  <section><h3>My bus pass</h3><select id="ptype">${['student','senior','monthly','other'].map(x=>`<option ${p.type===x?'selected':''}>${x}`).join('')}</select> <input id="pexp" type="date" value="${esc(p.expiry)}"> <input id="pcity" placeholder="City" value="${esc(p.city)}"> <button onclick="savePass()">Save pass</button>${days!==null&&days<=7?`<p class="delayed">${days>0?'Pass expires in '+days+' day(s)':'Pass has expired'}</p>`:''}</section>
  <section><h3>My daily bus</h3><select id="db">${data.map(b=>`<option ${b.reg===daily?'selected':''}>${esc(b.reg)}`).join('')}</select> <button onclick="localStorage.daily=JSON.stringify(v('db'));planner()">Save</button>${d?`<p><b>${esc(d.reg)}</b>, ${esc(d.route?.name)}<br>Stops: ${d.route?.stops.map(s=>esc(s.name)).join(', ')}<br>Usual times: ${esc(d.times)||'not entered'}<br>Last known location: ${d.location?d.location.lat.toFixed(4)+', '+d.location.lng.toFixed(4)+' at '+new Date(d.location.time).toLocaleTimeString():'none saved'}</p>`:''}</section>`}
 function savePass(){localStorage.pass=JSON.stringify({type:v('ptype'),expiry:v('pexp'),city:v('pcity').trim()});planner()}
 function leg(b,i,j){const s=b.route.stops;let d=0;for(let k=i;k<j;k++)d+=km(s[k],s[k+1]);const e=b.status==='live'?b.stopEta[i]:null;return{b,from:s[i].name,to:s[j].name,wait:e??10,ride:Math.ceil(d/20*60)}}
-function plan(){const from=v('pf'),to=v('pt'),buses=data.filter(b=>b.route&&(!$('only').checked||passOf(b)==='Pass valid')),dest=data.flatMap(b=>b.route?.stops||[]).find(s=>s.name===to);
+function plan(){const from=v('pf'),to=v('pt'),buses=data.filter(b=>b.route&&b.reg!==skip&&(!$('only').checked||passOf(b)==='Pass valid')),dest=data.flatMap(b=>b.route?.stops||[]).find(s=>s.name===to);
  if(from===to)return alert('Choose two different stops');
  const at=(b,n)=>b.route.stops.findIndex(s=>s.name===n),end=(b,i)=>b.route.stops.findIndex((s,k)=>k>i&&km(s,dest)<1),direct=[],change=[];
  for(const a of buses){const i=at(a,from);if(i<0)continue;const j=end(a,i);if(j>0){direct.push([leg(a,i,j)]);continue}
   for(let x=i+1;x<a.route.stops.length;x++)for(const b of buses){const k=at(b,a.route.stops[x].name),m=b!==a&&k>=0?end(b,k):-1;if(m>0)change.push([leg(a,i,x),leg(b,k,m)])}}
  const time=r=>r.reduce((t,l)=>t+l.wait+l.ride,0),risk=r=>r.reduce((t,l)=>t+l.b.safety,0),best=Math.min(...direct.map(time));
  const all=[...direct,...change.filter(r=>time(r)<best)].sort((a,b)=>time(a)-time(b)).slice(0,6),low=Math.min(...all.map(risk)),differ=all.some(r=>risk(r)>low);
- $('options').innerHTML=all.map((r,n)=>`<div><hr><b>${r.length>1?'1 change':'Direct'}, about ${time(r)} min</b>${n===0?' <span class="live">Fastest</span>':''}${differ&&risk(r)===low?' <span class="live">Fewer safety alerts</span>':''}<br>Current alerts and reports: ${risk(r)}${r.map(l=>`<p>${esc(l.b.reg)}: ${esc(l.from)} to ${esc(l.to)}<br>Wait ${l.wait} min, ride ${l.ride} min (estimates)<br>${passOf(l.b)}. Fare: ${l.b.fare!=null?'₹'+l.b.fare:'ask conductor'}${passOf(l.b)==='Pass valid'?' (covered by pass)':''}</p>`).join('')}</div>`).join('')||'<p>No buses found with at most one change.</p>'}
+ $('options').innerHTML=all.map((r,n)=>`<div><hr><b>${r.length>1?'1 change':'Direct'}, about ${time(r)} min</b>${n===0?' <span class="live">Fastest</span>':''}${differ&&risk(r)===low?' <span class="live">Fewer safety alerts</span>':''}<br>Boarding chance: <b>${predict(r[0]).level}</b><br>Why: ${esc(predict(r[0]).why.join('; '))}<br>Advice: ${esc(advice(r,all))}<br>
+ <button onclick="waiting('${esc(r[0].from)}')">I'm waiting here</button> <button onclick="missed('${esc(r[0].from)}','${esc(r[0].b.reg)}')">Missed or couldn't board</button><br>Current alerts and reports: ${risk(r)}${r.map(l=>`<p>${esc(l.b.reg)}: ${esc(l.from)} to ${esc(l.to)}<br>Wait ${l.wait} min, ride ${l.ride} min (estimates)<br>${passOf(l.b)}. Fare: ${l.b.fare!=null?'₹'+l.b.fare:'ask conductor'}${passOf(l.b)==='Pass valid'?' (covered by pass)':''}</p>`).join('')}</div>`).join('')||'<p>No buses found with at most one change.</p>'}
 navigator.serviceWorker?.register('/sw.js');
 show(navigator.onLine?'home':'plan');{const b=new URLSearchParams(location.search).get('bus');if(b)setTimeout(()=>search(b),500)}
 </script>
