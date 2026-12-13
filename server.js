@@ -78,12 +78,8 @@ function demandFor(b){const out={},now=Date.now(),r=db.routes.find(r=>r.id===b.r
  const all=(db.demand||[]).filter(x=>x.stop===s.name),days={};
  all.filter(x=>now-x.time>36e5&&hourIST(x.time)===hourIST(now)).forEach(x=>{const k=new Date(x.time+198e5).toDateString();days[k]=(days[k]||0)+1});
  const n=Object.values(days);out[s.name]={now:all.filter(x=>now-x.time<9e5).length,usual:n.length>=3?Math.round(n.reduce((a,c)=>a+c,0)/n.length):0}}return out}
-const sessions={},hits={},otps={};
-const limit=k=>{const n=hits[k]=(hits[k]||[]).filter(t=>Date.now()-t<60000);need(n.length<10,'Too many attempts. Wait a minute');n.push(Date.now())};
-// OTP email through Brevo's web API (free Render services cannot use SMTP)
-function sendOtp(to,code){fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':process.env.BREVO_API_KEY,'Content-Type':'application/json'},
- body:JSON.stringify({sender:{name:'BusTrace',email:process.env.MAIL_FROM},to:[{email:to}],subject:'Your BusTrace OTP',textContent:'Your OTP is '+code+'. It works for 10 minutes. If you did not ask for it, ignore this email.'})})
- .then(async r=>{if(!r.ok)console.log('OTP email failed: '+r.status+' '+await r.text())}).catch(e=>console.log('OTP email failed: '+e.message))}
+const sessions={},hits={};
+
 function api(path,d,u,ip){
  const role=(...r)=>need(u&&r.includes(u.role),'Not allowed');
  const mine=()=>{role('driver');const b=db.buses.find(b=>b.driverId===u.id);need(b,'No bus assigned');return b};
@@ -94,19 +90,10 @@ function api(path,d,u,ip){
  if(path==='notices')return(db.notices||[]).slice(-3).reverse();
  if(path==='announce'){role('officer','admin');const t=String(d.text||'').trim().slice(0,200);need(t,'Write a message');(db.notices=db.notices||[]).push({text:t,time:Date.now()});save();return{ok:true}}
  if(path==='crowd'){const b=mine();need(['empty','moderate','full'].includes(d.level),'Invalid level');b.crowd=d.level;b.crowdAt=Date.now();save();return{ok:true}}
- if(path==='forgot'){limit(ip);need(process.env.BREVO_API_KEY&&process.env.MAIL_FROM,'Password reset is not set up yet');
-  const x=db.users.find(x=>x.username===String(d.username||'').trim().toLowerCase()&&x.role==='public'&&x.email);
-  if(x&&!(otps[x.id]&&Date.now()-otps[x.id].sent<60000)){const code=String(crypto.randomInt(100000,1000000));otps[x.id]={h:hash(code),sent:Date.now(),tries:0};sendOtp(x.email,code)}
-  return{ok:true}}
- if(path==='reset'){limit(ip);const pw=String(d.password||'');need(pw.length>=8,'New password needs 8+ characters');
-  const x=db.users.find(x=>x.username===String(d.username||'').trim().toLowerCase()),o=x&&otps[x.id];
-  need(o&&Date.now()-o.sent<6e5&&o.tries<5,'OTP is wrong or expired');o.tries++;
-  need(hash(String(d.otp||'').trim(),o.h.split(':')[0])===o.h,'OTP is wrong or expired');
-  x.pass=hash(pw);delete otps[x.id];for(const t in sessions)if(sessions[t].id===x.id)delete sessions[t];save();return{ok:true}}
  if(path==='register'||path==='login'){
   const n=hits[ip]=(hits[ip]||[]).filter(t=>Date.now()-t<60000);need(n.length<10,'Too many attempts. Wait a minute');n.push(Date.now());
   const name=String(d.username||'').trim().toLowerCase(),pw=String(d.password||'');let x=db.users.find(x=>x.username===name);
-  if(path==='register'){need(/^[a-z0-9_]{3,20}$/.test(name)&&pw.length>=8,'Username 3-20 characters, password 8+');need(!x,'Username taken');const email=String(d.email||'').trim().toLowerCase();need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email),'Enter your email for password reset');addUser(name,pw,'public');x=db.users.at(-1);x.email=email;save()}
+  if(path==='register'){need(/^[a-z0-9_]{3,20}$/.test(name)&&pw.length>=8,'Username 3-20 characters, password 8+');need(!x,'Username taken');addUser(name,pw,'public');save();x=db.users.at(-1)}
   need(x&&hash(pw,x.pass.split(':')[0])===x.pass,'Wrong username or password');
   const token=crypto.randomBytes(24).toString('hex');sessions[token]={id:x.id,exp:Date.now()+288e5};return{token,username:x.username,role:x.role}}
  if(path==='report'){const b=db.buses.find(b=>b.reg===plate(d.reg));need(b,'Enter a registered bus number');const text=String(d.text||'').trim().slice(0,300);need(text,'Describe the incident');need(u,'Log in to report');
