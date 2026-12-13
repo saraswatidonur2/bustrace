@@ -1,0 +1,157 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BusTrace AI</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#f3f6fa;color:#10213f}
+header{background:#0b2752;color:#fff;padding:12px 16px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}header b{font-size:1.4rem;margin-right:auto}
+main{max-width:900px;margin:auto;padding:16px}section{background:#fff;border-radius:8px;padding:16px;margin-bottom:12px}
+input,select,textarea,button{font:inherit;padding:10px;margin:4px 0;border:1px solid #b8c4d6;border-radius:6px;box-sizing:border-box;max-width:100%}
+button{background:#0b2752;color:#fff;cursor:pointer}header button{border-color:#fff}textarea{width:100%}
+#map{height:340px;border-radius:8px;margin-bottom:12px}
+.plate{font-size:1.3rem;text-transform:uppercase;background:#ffd43b;border:3px solid #111;color:#111;font-weight:700}
+.live{color:#107a3e}.delayed{color:#b85c00}.unavailable,.red{color:#c0262c}
+</style>
+<header><b class="notranslate">BusTrace AI</b><select id="lang" class="notranslate" aria-label="Language"></select><button onclick="show('home')">Track</button><button onclick="show('city')">By city</button><button onclick="show('plan')">Plan and offline</button><button id="dash" hidden onclick="show(me.role)">Dashboard</button><button id="auth" onclick="me?logout():show('login')">Log in</button></header>
+<main><div id="view"></div><div id="map" class="notranslate"></div><div id="info"></div></main>
+<script>
+let me=JSON.parse(sessionStorage.me||'null'),timer,watch,map,layer,lastReg;
+const $=i=>document.getElementById(i),v=i=>$(i).value;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function api(p,d={}){const r=await fetch('/api/'+p,{method:'POST',headers:{Authorization:'Bearer '+(me?.token||'')},body:JSON.stringify(d)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const run=f=>f().catch(e=>navigator.onLine&&alert(e.message));
+function draw(buses){if(!window.L)return;if(!map){map=L.map('map').setView([12.96,77.58],12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);layer=L.layerGroup().addTo(map)}
+ layer.clearLayers();for(const b of buses){if(b.route){L.polyline(b.route.stops.map(s=>[s.lat,s.lng])).addTo(layer);b.route.stops.forEach(s=>L.circleMarker([s.lat,s.lng],{radius:5}).bindTooltip(esc(s.name)).addTo(layer))}
+ if(b.location)L.marker([b.location.lat,b.location.lng]).bindPopup(esc(b.reg)+' ('+b.status+')').addTo(layer)}}
+const card=b=>{const l=b.location,s=b.route?.stops;return `<section><h2>${esc(b.reg)} ${b.simulated?'<small class="delayed">SIMULATION</small>':''}</h2>
+<b class="${b.status}">Location ${b.status}</b><p>${esc(b.type)}, ${esc(b.route?.name)}<br>${s?esc(s[0].name)+' to '+esc(s.at(-1).name):''}<br>Journey: ${b.journey?'in progress':'not started'}<br>
+${l?`Last position: ${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}<br>Updated: ${new Date(l.time).toLocaleTimeString()}, accuracy ±${Math.round(l.accuracy)} m<br>`:'No location shared<br>'}
+Arrival at destination: ${b.eta?'about '+b.eta+' min (estimate)':'not enough data'}</p><p>Arrival at stops (estimates):<br>${s?s.map((x,i)=>esc(x.name)+': '+(b.stopEta[i]!=null?'about '+b.stopEta[i]+' min':'no estimate')).join('<br>'):'none'}</p></section>`};
+function show(p){clearInterval(timer);$('info').innerHTML='';$('dash').hidden=!me||me.role==='public';$('auth').textContent=me?'Log out':'Log in';
+ $('map').style.display=['home','officer','admin'].includes(p)?'':'none';
+ if(p==='home'){$('view').innerHTML=`<section><h1>Where is your bus?</h1><p>Smart Local Bus Tracking and Boarding Intelligence System.<br>Track your bus. Predict your boarding. Reach your destination.</p>
+ <input id="reg" class="plate" placeholder="KA09AB1234"> <button onclick="search(v('reg'))">Search</button><div id="extra"></div></section>`;
+  draw([]);map?.invalidateSize();run(async()=>{const r=await api('routes'),h=JSON.parse(localStorage.recent||'[]');$('extra').innerHTML='<p>Routes: '+r.map(x=>esc(x.name)).join(', ')+'</p>'+h.map(x=>`<button onclick="search('${esc(x)}')">${esc(x)}</button> `).join('')});
+  $('info').innerHTML=`<div id="result"></div><section><h3>Report an incident</h3><input id="rr" placeholder="Bus number"><textarea id="rt" placeholder="What happened?"></textarea><button onclick="report(v('rr'),v('rt'))">Send report</button></section>
+  <section><h3>About and support</h3><p>BusTrace shows locations shared by authorised drivers during active journeys. For urgent danger in India, call 112. For support, contact your transport office.</p></section>`}
+ if(p==='login')$('view').innerHTML=`<section><h2>Log in</h2><input id="u" placeholder="Username"> <input id="pw" type="password" placeholder="Password"><br><button onclick="login('login')">Log in</button> <button onclick="login('register')">Create passenger account</button><br><input id="em2" type="email" placeholder="Email (needed for new accounts)"><br><button onclick="forgot()">Forgot password?</button></section>`;
+ if(p==='driver')driver();if(p==='officer'){$('view').innerHTML='<div id="stats"></div>';officer();timer=setInterval(officer,10000)}
+ if(p==='admin')admin()}
+function search(reg){clearInterval(timer);const go=async()=>{const b=await api('search',{reg});if(!$('result'))return;$('result').innerHTML=card(b);draw([b]);
+  if(lastReg!==b.reg&&b.route){map?.fitBounds(b.route.stops.map(s=>[s.lat,s.lng]));lastReg=b.reg}
+  localStorage.recent=JSON.stringify([b.reg,...JSON.parse(localStorage.recent||'[]').filter(x=>x!==b.reg)].slice(0,4))};
+ go().then(()=>timer=setInterval(()=>go().catch(()=>{}),5000)).catch(e=>alert(e.message))}
+function login(p){run(async()=>{me=await api(p,{username:v('u'),password:v('pw'),email:v('em2')});sessionStorage.me=JSON.stringify(me);show(me.role==='public'?'home':me.role)})}
+function forgot(){$('view').innerHTML=`<section><h2>Reset password</h2><p>For passenger accounts.</p><input id="fu" placeholder="Username"> <button onclick="sendCode()">Send OTP</button><br><input id="fo" inputmode="numeric" placeholder="6-digit OTP"> <input id="fp" type="password" placeholder="New password"><br><button onclick="resetPw()">Change password</button></section>`}
+function sendCode(){run(async()=>{await api('forgot',{username:v('fu')});alert('If this account has an email, an OTP was sent. Check spam too.')})}
+function resetPw(){run(async()=>{await api('reset',{username:v('fu'),otp:v('fo'),password:v('fp')});alert('Password changed. Log in now.');show('login')})}
+function logout(){stop();me=null;sessionStorage.clear();show('home')}
+function report(reg,text){const send=pos=>run(async()=>{await api('report',{reg,text,lat:pos?.coords.latitude,lng:pos?.coords.longitude});alert('Report sent')});
+ confirm('Attach your current location?')?navigator.geolocation.getCurrentPosition(send,()=>send()):send()}
+function driver(){run(async()=>{const b=await api('driver');$('view').innerHTML=`<section><h2>${esc(me.username)}: ${esc(b.reg)}</h2><p>${esc(b.route?.name)}. Journey ${b.journey?'in progress':'not started'}.</p>
+ <button onclick="journey(true)">Start journey</button> <button onclick="journey(false)">End journey</button><br><button onclick="startGps()">Enable location sharing</button> <button onclick="stop()">Stop location sharing</button><p id="gps">Sharing is off</p>
+ <textarea id="em" placeholder="Emergency details"></textarea><button style="background:#c0262c" onclick="report('${esc(b.reg)}',v('em'))">Send emergency report</button></section>`})}
+function journey(start){run(async()=>{if(!start)stop();await api('journey',{start});driver()})}
+function gps(t){if($('gps'))$('gps').textContent=t}
+function startGps(){if(watch!=null)return;let last=0;gps('Waiting for permission and GPS…');watch=navigator.geolocation.watchPosition(async({coords:c})=>{if(Date.now()-last<5000)return;last=Date.now();
+ try{await api('location',{lat:c.latitude,lng:c.longitude,accuracy:c.accuracy});gps('Sharing. Accuracy ±'+Math.round(c.accuracy)+' m, sent '+new Date().toLocaleTimeString())}catch(e){gps('Not sent: '+e.message)}},e=>gps('GPS error: '+e.message),{enableHighAccuracy:true})}
+function stop(){if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;gps('Sharing is off')}
+async function officer(){try{const d=await api('officer');if(!$('stats'))return;const n=t=>d.alerts.filter(a=>a.type.includes(t)).length;
+ $('stats').innerHTML=`<section><h2>Fleet monitoring</h2><p>Registered: ${d.buses.length}, active journeys: ${d.buses.filter(b=>b.journey).length}, sharing now: ${d.buses.filter(b=>b.status==='live').length}<br>Stale: ${n('stopped')}, deviations: ${n('deviation')}, open reports: ${d.reports.length}</p></section>`;
+ draw(d.buses);$('info').innerHTML=`<section><h3>Alerts (verify before acting)</h3>${d.alerts.map(a=>`<p class="delayed">${esc(a.reg)}: ${a.type}</p>`).join('')||'None'}</section>
+ <section><h3>Open reports</h3>${d.reports.map(r=>`<p class="red">${esc(r.reg)} (${r.by}): ${esc(r.text)} ${r.lat?`[${r.lat.toFixed(4)}, ${r.lng.toFixed(4)}]`:''} <button onclick="resolveR('${r.id}')">Resolve</button></p>`).join('')||'None'}</section>
+ <section><h3>Buses</h3>${d.buses.map(b=>`<button onclick="pick('${b.id}')">${esc(b.reg)}</button> `).join('')}<h3>Journey history</h3>${d.journeys.map(j=>`<p>${esc(j.reg)}: ${new Date(j.start).toLocaleString()} to ${j.end?new Date(j.end).toLocaleString():'now'}</p>`).join('')}</section>`;
+ window.fleet=d.buses}catch(e){gps(e.message)}}
+function pick(i){const l=fleet.find(b=>b.id===i).location;l?map.setView([l.lat,l.lng],15):alert('No current location')}
+function resolveR(id){run(async()=>{await api('resolve',{id});officer()})}
+function admin(){run(async()=>{const d=await api('admin');draw([]);map?.invalidateSize();$('view').innerHTML=`<section><h2>Add user</h2><input id="nu" placeholder="Username"> <input id="np" type="password" placeholder="Password"> <select id="nr"><option value="driver">driver<option value="officer">officer<option value="public">public<option value="admin">admin</select> <button onclick="add('addUser',{username:v('nu'),password:v('np'),role:v('nr')})">Add user</button></section>
+ <section><h2>Add route</h2><input id="rn" placeholder="Route name"> <input id="rc" placeholder="City"><textarea id="rs" rows="4" placeholder="One stop per line: name,latitude,longitude"></textarea><button onclick="add('addRoute',{name:v('rn'),city:v('rc'),stops:v('rs')})">Add route</button></section>
+ <section><h2>Register bus</h2><input id="br" placeholder="Registration number"> <input id="bt" placeholder="Bus type"> <select id="bo">${d.routes.map(r=>`<option value="${r.id}">${esc(r.name)}`).join('')}</select> <select id="bd"><option value="">No driver${d.users.filter(u=>u.role==='driver').map(u=>`<option value="${u.id}">${esc(u.username)}`).join('')}</select> <input id="bp" placeholder="Passes: student,senior,monthly"> <input id="bf" type="number" placeholder="Fare ₹"> <input id="bm" placeholder="Usual times"> <input id="bc" type="number" placeholder="Capacity"> <button onclick="add('addBus',{capacity:v('bc'),passes:v('bp'),fare:v('bf'),times:v('bm'),reg:v('br'),type:v('bt'),routeId:v('bo'),driverId:v('bd')})">Register bus</button></section>
+ <section><h3>Users</h3>${d.users.map(u=>esc(u.username)+' ('+u.role+')').join(', ')}</section>`})}
+function add(p,d){run(async()=>{await api(p,d);alert('Saved');admin()})}
+const T={en:['Find your bus','City','From','To'],hi:['अपनी बस खोजें','शहर','कहाँ से','कहाँ तक'],kn:['ನಿಮ್ಮ ಬಸ್ ಹುಡುಕಿ','ನಗರ','ಎಲ್ಲಿಂದ','ಎಲ್ಲಿಗೆ'],ta:['உங்கள் பேருந்தைத் தேடுங்கள்','நகரம்','எங்கிருந்து','எங்கு'],te:['మీ బస్సును కనుగొనండి','నగరం','ఎక్కడి నుండి','ఎక్కడికి'],ml:['നിങ്ങളുടെ ബസ് കണ്ടെത്തൂ','നഗരം','എവിടെ നിന്ന്','എവിടേക്ക്'],mr:['तुमची बस शोधा','शहर','कुठून','कुठे'],bn:['আপনার বাস খুঁজুন','শহর','কোথা থেকে','কোথায়'],gu:['તમારી બસ શોધો','શહેર','ક્યાંથી','ક્યાં'],pa:['ਆਪਣੀ ਬੱਸ ਲੱਭੋ','ਸ਼ਹਿਰ','ਕਿੱਥੋਂ','ਕਿੱਥੇ'],or:['ଆପଣଙ୍କ ବସ୍ ଖୋଜନ୍ତୁ','ସହର','କେଉଁଠାରୁ','କେଉଁଠାକୁ'],as:['আপোনাৰ বাছ বিচাৰক','চহৰ','ক’ৰ পৰা','ক’লৈ'],ur:['اپنی بس تلاش کریں','شہر','کہاں سے','کہاں تک']};
+const NAMES={en:'English',hi:'हिन्दी',kn:'ಕನ್ನಡ',ta:'தமிழ்',te:'తెలుగు',ml:'മലയാളം',mr:'मराठी',bn:'বাংলা',gu:'ગુજરાતી',pa:'ਪੰਜਾਬੀ',or:'ଓଡ଼ିଆ',as:'অসমীয়া',ur:'اردو'};
+const base=show;show=p=>{base(p);if(p==='city'){$('map').style.display='';city()}if(p==='officer')$('view').insertAdjacentHTML('afterend','');notice(p)};
+async function notice(p){const n=await api('notices');$('notice')?.remove();if(!['home','city','officer'].includes(p))return;
+ $('view').insertAdjacentHTML('afterbegin',`<div id="notice">${n.map(x=>`<p class="delayed">${esc(x.text)}</p>`).join('')}${p==='officer'?'<input id="an" placeholder="Announcement"> <button onclick="announce()">Publish</button>':''}</div>`)}
+function announce(){run(async()=>{await api('announce',{text:v('an')});show('officer')})}
+const opts=a=>'<option value="">Any'+a.map(x=>`<option value="${esc(x)}">${esc(x)}`).join('');
+function city(){run(async()=>{const routes=await api('routes'),lang=localStorage.lang||'en',t=T.en;
+ $('view').innerHTML=`<section><h1>${t[0]}</h1>
+ <label>${t[1]} <select id="cc">${[...new Set(routes.map(r=>r.city).filter(Boolean))].map(c=>`<option value="${esc(c)}">${esc(c)}`).join('')}</select></label><br><label>${t[2]} <select id="cf"></select></label> <label>${t[3]} <select id="ct"></select></label></section>`;
+ const fill=()=>{const s=opts([...new Set(routes.filter(r=>r.city===v('cc')).flatMap(r=>r.stops.map(s=>s.name)))]);$('cf').innerHTML=s;$('ct').innerHTML=s};
+ let fitted;const go=async()=>{const q={city:v('cc'),from:v('cf'),to:v('ct')},list=await api('find',q);if(!$('cc'))return;draw(list);
+  if(fitted!==q.city&&list[0]){map?.fitBounds(list[0].route.stops.map(s=>[s.lat,s.lng]));fitted=q.city}
+  $('info').innerHTML=list.map(b=>{const i=b.route.stops.findIndex(s=>s.name===q.from),away=i-b.nextStop+1;
+   return (b.status==='live'&&away>0&&away<=2?`<p class="live">${esc(b.reg)} is ${away} stop(s) from you</p>`:'')+card(b)+`<p>Crowd: ${esc(b.crowd)} <button onclick="share('${b.reg}')">Share</button> <button onclick="report('${b.reg}','SOS: passenger needs help')">SOS to officers</button> <a href="tel:112">Call 112</a></p>`}).join('')||'<section>No buses match. Try "Any" for From or To.</section>'};
+ $('cc').onchange=()=>{fill();go()};$('cf').onchange=$('ct').onchange=()=>go();fill();await go();clearInterval(timer);timer=setInterval(()=>go().catch(()=>{}),5000)})}
+function share(reg){const u=location.origin+'/?bus='+reg;navigator.share?navigator.share({url:u}):prompt('Copy this link',u)}
+const oldDriver=driver;driver=()=>{oldDriver();setTimeout(()=>{$('view').insertAdjacentHTML('beforeend',`<section>Crowd: ${['empty','moderate','full'].map(x=>`<button onclick="crowd('${x}')">${x}</button>`).join(' ')}<br><button onclick="breakdown()">Report breakdown</button></section>`)},600)};
+function crowd(level){run(async()=>{await api('crowd',{level});gps('Crowd set to '+level)})}
+function breakdown(){run(async()=>{const b=await api('driver');report(b.reg,'Breakdown: replacement bus needed')})}
+let queue=JSON.parse(localStorage.queue||'[]'),busy=false;
+async function flush(){if(busy)return;busy=true;while(queue.length){try{await api('location',queue[0]);gps('Sharing. Last sent '+new Date().toLocaleTimeString())}catch(e){if(e instanceof TypeError){gps('Offline. '+queue.length+' points saved');break}gps('Not sent: '+e.message)}queue.shift()}localStorage.queue=JSON.stringify(queue);busy=false}
+startGps=()=>{if(watch!=null)return;let last=0;gps('Waiting for GPS…');watch=navigator.geolocation.watchPosition(({coords:c,timestamp})=>{if(Date.now()-last<5000)return;last=Date.now();queue.push({lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,time:timestamp});queue=queue.slice(-500);localStorage.queue=JSON.stringify(queue);flush()},e=>gps('GPS error: '+e.message),{enableHighAccuracy:true})};
+addEventListener('online',flush);
+const prev=show;show=p=>{prev(p);if(p==='home')tools();if(p==='officer')$('view').insertAdjacentHTML('beforeend','<button onclick="csv()">Download journey report (CSV)</button>')};
+const favs=()=>JSON.parse(localStorage.favs||'[]');
+function tools(){$('view').insertAdjacentHTML('beforeend',`<section><button onclick="voice()">Speak bus number</button> <button onclick="fav()">Save favourite</button> <button onclick="nearby()">Nearby stops</button> <button onclick="qr()">Show QR code</button> <button onclick="trusted()">Text my trusted contact</button>
+ <p>${favs().map(x=>`<button onclick="search('${esc(x)}')">★ ${esc(x)}</button>`).join(' ')}</p><div id="tool"></div></section>`)}
+const current=()=>v('reg').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return alert('Voice search is not supported in this browser');const r=new R();r.lang='en-IN';r.onresult=e=>{$('reg').value=e.results[0][0].transcript.replace(/\s/g,'').toUpperCase();search(v('reg'))};r.onerror=e=>alert('Voice error: '+e.error);r.start()}
+function fav(){const x=current();if(!x)return alert('Enter a bus number first');localStorage.favs=JSON.stringify([...new Set([x,...favs()])].slice(0,8));show('home')}
+function nearby(){navigator.geolocation.getCurrentPosition(({coords:c})=>run(async()=>{const all=(await api('routes')).flatMap(r=>r.stops.map(s=>({n:s.name,r:r.name,d:Math.hypot(s.lat-c.latitude,(s.lng-c.longitude)*Math.cos(c.latitude*Math.PI/180))*111.32})));
+ $('tool').innerHTML=all.sort((a,b)=>a.d-b.d).slice(0,5).map(s=>`<p>${esc(s.n)}, ${esc(s.r)}: ${s.d.toFixed(1)} km</p>`).join('')}),()=>alert('Location permission is needed'))}
+function qr(){const x=current();if(!x)return alert('Enter a bus number first');if(!window.QRCode)return alert('QR library did not load');$('tool').innerHTML='';new QRCode($('tool'),location.origin+'/?bus='+x)}
+function trusted(){const x=current();if(!x)return alert('Enter a bus number first');const n=prompt('Trusted contact phone number',localStorage.contact||'');if(!n)return;localStorage.contact=n;location.href='sms:'+encodeURIComponent(n)+'?body='+encodeURIComponent('I am travelling on bus '+x+'. Track it: '+location.origin+'/?bus='+x)}
+function csv(){run(async()=>{const d=await api('officer'),rows=[['Bus','Start','End'],...d.journeys.map(j=>[j.reg,new Date(j.start).toISOString(),j.end?new Date(j.end).toISOString():''])];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'}));a.download='journeys.csv';a.click()})}
+const before=show;show=p=>{before(p);if(p==='plan')planner()};
+const load=k=>JSON.parse(localStorage[k]||'null');
+const os=search;search=r=>{const c=load('count')||{},x=r.toUpperCase().replace(/[^A-Z0-9]/g,'');c[x]=(c[x]||0)+1;localStorage.count=JSON.stringify(c);os(r)};
+const km=(a,b)=>Math.hypot(a.lat-b.lat,(a.lng-b.lng)*Math.cos(a.lat*Math.PI/180))*111.32;
+let data=[],skip='',offline=false;
+function predict(l){if(offline)return{level:'Unknown',why:['offline, no current data']};
+ const b=l.b,d=b.demand?.[l.from]||{now:0,usual:0},want=Math.max(d.now,d.usual),h=new Date().getHours(),peak=(h>=8&&h<11)||(h>=17&&h<20);
+ if(!b.occupancy)return{level:'Unknown',why:['the driver has not reported crowd level recently',...(want?[want+' passenger reports at this stop']:[])]};
+ const occ={empty:.25,moderate:.65,full:.97}[b.occupancy],left=Math.round(b.capacity*(1-occ)),why=['estimated '+b.occupancy+' bus, about '+left+' places left'];
+ if(d.now)why.push(d.now+' reported waiting now');if(d.usual)why.push('usually busy at this hour');if(peak)why.push('peak hour');if(b.simulated||b.id==='b2'||b.id==='b3')why.push('sample demo crowd data');
+ return{level:occ>.9||want>left?'Unlikely':occ>.5||want>left/2||peak?'Possible':'Likely',why}}
+function advice(r,all){const p=predict(r[0]);if(p.level==='Likely'||p.level==='Possible')return'Wait for this bus';if(p.level==='Unknown')return'Ask the conductor about space';
+ const alt=all.find(x=>x[0].b.reg!==r[0].b.reg&&predict(x[0]).level!=='Unlikely');return alt?'Consider '+alt[0].b.reg+' instead':'No better option found. Wait for the next bus'}
+function waiting(stop){run(async()=>{await api('waiting',{stop});alert('Thanks, recorded')})}
+function missed(stop,reg){run(async()=>{await api('waiting',{stop,missed:true});data=await api('data');skip=reg;$('pf').value=stop;plan()})}
+function passOf(b){const p=load('pass');if(!p)return'Check with conductor';if(p.expiry&&new Date(p.expiry+'T23:59')<new Date())return'Pass expired';if(!b.passes.length||p.type==='other')return'Check with conductor';return(!p.city||p.city===b.route.city)&&b.passes.includes(p.type)?'Pass valid':'Pass not valid'}
+async function planner(){$('view').innerHTML='<p>Loading…</p>';let saved='';
+ offline=false;try{data=await api('data');localStorage.data=JSON.stringify({at:Date.now(),data})}catch(e){offline=true;const s=load('data');if(!s){$('view').innerHTML='<section>No saved data. Open this page once with internet.</section>';return}data=s.data.map(b=>({...b,status:'unavailable',stopEta:[]}));saved=`<p class="delayed">Offline. Saved ${new Date(s.at).toLocaleString()}. No live updates.</p>`}
+ const stops=[...new Set(data.flatMap(b=>b.route?b.route.stops.map(s=>s.name):[]))],o=stops.map(s=>`<option value="${esc(s)}">${esc(s)}`).join(''),p=load('pass')||{},days=p.expiry?Math.ceil((new Date(p.expiry+'T23:59')-Date.now())/864e5):null;
+ const c=load('count')||{},top=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],daily=load('daily')||top,d=data.find(b=>b.reg===daily);
+ $('view').innerHTML=`${saved}<section><h2>Plan a journey</h2>From <select id="pf">${o}</select> To <select id="pt">${o}</select><br><label><input type="checkbox" id="only"> Only buses my pass covers</label> <button onclick="skip='';plan()">Find buses</button><div id="options"></div></section>
+ <section><h3>My bus pass</h3><select id="ptype">${['student','senior','monthly','other'].map(x=>`<option value="${x}" ${p.type===x?'selected':''}>${x}`).join('')}</select> <input id="pexp" type="date" value="${esc(p.expiry)}"> <input id="pcity" placeholder="City" value="${esc(p.city)}"> <button onclick="savePass()">Save pass</button>${days!==null&&days<=7?`<p class="delayed">${days>0?'Pass expires in '+days+' day(s)':'Pass has expired'}</p>`:''}</section>
+ <section><h3>My daily bus</h3><select id="db">${data.map(b=>`<option value="${esc(b.reg)}" ${b.reg===daily?'selected':''}>${esc(b.reg)}`).join('')}</select> <button onclick="localStorage.daily=JSON.stringify(v('db'));planner()">Save</button>${d?`<p><b>${esc(d.reg)}</b>, ${esc(d.route?.name)}<br>Stops: ${d.route?.stops.map(s=>esc(s.name)).join(', ')}<br>Usual times: ${esc(d.times)||'not entered'}<br>Last known location: ${d.location?d.location.lat.toFixed(4)+', '+d.location.lng.toFixed(4)+' at '+new Date(d.location.time).toLocaleTimeString():'none saved'}</p>`:''}</section>`}
+function savePass(){localStorage.pass=JSON.stringify({type:v('ptype'),expiry:v('pexp'),city:v('pcity').trim()});planner()}
+function leg(b,i,j){const s=b.route.stops;let d=0;for(let k=i;k<j;k++)d+=km(s[k],s[k+1]);const e=b.status==='live'?b.stopEta[i]:null;return{b,from:s[i].name,to:s[j].name,wait:e??10,ride:Math.ceil(d/20*60)}}
+function plan(){const from=v('pf'),to=v('pt'),buses=data.filter(b=>b.route&&b.reg!==skip&&(!$('only').checked||passOf(b)==='Pass valid')),dest=data.flatMap(b=>b.route?.stops||[]).find(s=>s.name===to);
+ if(from===to)return alert('Choose two different stops');
+ const at=(b,n)=>b.route.stops.findIndex(s=>s.name===n),end=(b,i)=>b.route.stops.findIndex((s,k)=>k>i&&km(s,dest)<1),direct=[],change=[];
+ for(const a of buses){const i=at(a,from);if(i<0)continue;const j=end(a,i);if(j>0){direct.push([leg(a,i,j)]);continue}
+  for(let x=i+1;x<a.route.stops.length;x++)for(const b of buses){const k=at(b,a.route.stops[x].name),m=b!==a&&k>=0?end(b,k):-1;if(m>0)change.push([leg(a,i,x),leg(b,k,m)])}}
+ const time=r=>r.reduce((t,l)=>t+l.wait+l.ride,0),risk=r=>r.reduce((t,l)=>t+l.b.safety,0),best=Math.min(...direct.map(time));
+ const all=[...direct,...change.filter(r=>time(r)<best)].sort((a,b)=>time(a)-time(b)).slice(0,6),low=Math.min(...all.map(risk)),differ=all.some(r=>risk(r)>low);
+ $('options').innerHTML=all.map((r,n)=>`<div><hr><b>${r.length>1?'1 change':'Direct'}, about ${time(r)} min</b>${n===0?' <span class="live">Fastest</span>':''}${differ&&risk(r)===low?' <span class="live">Fewer safety alerts</span>':''}<br>Boarding chance: <b>${predict(r[0]).level}</b><br>Why: ${esc(predict(r[0]).why.join('; '))}<br>Advice: ${esc(advice(r,all))}<br>
+ <button onclick="waiting('${esc(r[0].from)}')">I'm waiting here</button> <button onclick="missed('${esc(r[0].from)}','${esc(r[0].b.reg)}')">Missed or couldn't board</button><br>Current alerts and reports: ${risk(r)}${r.map(l=>`<p>${esc(l.b.reg)}: ${esc(l.from)} to ${esc(l.to)}<br>Wait ${l.wait} min, ride ${l.ride} min (estimates)<br>${passOf(l.b)}. Fare: ${l.b.fare!=null?'₹'+l.b.fare:'ask conductor'}${passOf(l.b)==='Pass valid'?' (covered by pass)':''}</p>`).join('')}</div>`).join('')||'<p>No buses found with at most one change.</p>'}
+navigator.serviceWorker?.register('/sw.js');
+show(navigator.onLine?'home':'plan');{const b=new URLSearchParams(location.search).get('bus');if(b)setTimeout(()=>search(b),500)}
+</script>
+<script>
+// whole-page language, using Google Translate
+(()=>{const cur=localStorage.lang||'en',m=$('lang');
+m.innerHTML=Object.keys(NAMES).map(k=>`<option value="${k}">${NAMES[k]}`).join('');m.value=cur;
+const cookie=l=>document.cookie=l==='en'?'googtrans=;path=/;max-age=0':'googtrans=/en/'+l+';path=/';
+m.onchange=()=>{localStorage.lang=m.value;cookie(m.value);location.reload()};
+cookie(cur);if(cur==='en')return;
+document.documentElement.dir=cur==='ur'?'rtl':'ltr';
+window.gtInit=()=>new google.translate.TranslateElement({pageLanguage:'en',autoDisplay:false},'gt');
+document.body.insertAdjacentHTML('beforeend','<div id="gt" hidden></div>');
+const t=document.createElement('script');t.src='https://translate.google.com/translate_a/element.js?cb=gtInit';document.body.appendChild(t)})();
+// messages shown inside the page so they get translated too
+window.alert=text=>{const d=document.createElement('div');d.textContent=text;d.style.cssText='position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;background:#111;color:#fff;padding:16px;border-radius:8px';document.body.appendChild(d);setTimeout(()=>d.remove(),5000)};
+</script>
