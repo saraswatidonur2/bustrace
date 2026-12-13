@@ -19,6 +19,7 @@ if(!db.users.length){
   db.routes.push({id:'r2',name:'Demo Route 2',city:'Bengaluru',stops:[stops[0],P('Double Road (demo)',12.955,77.596),stops[3]]},{id:'r3',name:'Demo Route 3',city:'Bengaluru',stops:[stops[2],P('Banashankari (demo)',12.925,77.5468)]});
   db.buses.push({id:'b2',reg:'KA00DEMO02',type:'Express (sample)',routeId:'r2',passes:['monthly'],fare:30,times:'07:45, 17:45'},{id:'b3',reg:'KA00DEMO03',type:'Ordinary (sample)',routeId:'r3',passes:['student','senior','monthly'],fare:15,times:'08:15, 18:15'});
   Object.assign(db.buses[0],{passes:['student','senior','monthly'],fare:20,times:'07:30, 17:30'});
+  Object.assign(db.buses[1],{crowd:'full',sample:true});Object.assign(db.buses[2],{crowd:'moderate',sample:true});
  }else{need((process.env.ADMIN_PASSWORD||'').length>=10,'Set ADMIN_PASSWORD (10+ characters)');addUser('admin',process.env.ADMIN_PASSWORD,'admin')}
  save();
 }
@@ -60,17 +61,22 @@ function addPoint(b,lat,lng,accuracy,at){const j=active(b);need(j,'Start the jou
  db.locations.push({busId:b.id,journeyId:j.id,lat,lng,accuracy,time});db.locations.sort((a,c)=>a.time-c.time);
  db.locations=db.locations.filter(l=>Date.now()-l.time<7*864e5);save()}
 
+const hourIST=t=>new Date(t+198e5).getUTCHours();
+function demandFor(b){const out={},now=Date.now(),r=db.routes.find(r=>r.id===b.routeId);for(const s of r?r.stops:[]){
+ const all=(db.demand||[]).filter(x=>x.stop===s.name),days={};
+ all.filter(x=>now-x.time>36e5&&hourIST(x.time)===hourIST(now)).forEach(x=>{const k=new Date(x.time+198e5).toDateString();days[k]=(days[k]||0)+1});
+ const n=Object.values(days);out[s.name]={now:all.filter(x=>now-x.time<9e5).length,usual:n.length>=3?Math.round(n.reduce((a,c)=>a+c,0)/n.length):0}}return out}
 const sessions={},hits={};
 function api(path,d,u,ip){
  const role=(...r)=>need(u&&r.includes(u.role),'Not allowed');
  const mine=()=>{role('driver');const b=db.buses.find(b=>b.driverId===u.id);need(b,'No bus assigned');return b};
- if(path==='data'){const al=alerts();return db.buses.map(b=>({...view(b),passes:b.passes||[],fare:b.fare??null,times:b.times||'',safety:al.filter(a=>a.reg===b.reg).length+db.reports.filter(r=>r.open&&r.reg===b.reg).length}))}
+ if(path==='data'){const al=alerts();return db.buses.map(b=>({...view(b),passes:b.passes||[],fare:b.fare??null,times:b.times||'',capacity:b.capacity||50,occupancy:(b.sim||b.sample||Date.now()-b.crowdAt<18e5)?b.crowd||null:null,demand:demandFor(b),safety:al.filter(a=>a.reg===b.reg).length+db.reports.filter(r=>r.open&&r.reg===b.reg).length}))}
  if(path==='search'){const b=db.buses.find(b=>b.reg===plate(d.reg));need(b,'This bus is not registered');return view(b)}
  if(path==='routes')return db.routes;
  if(path==='find')return db.buses.map(view).filter(b=>{const r=b.route;if(!r||(r.city||'')!==d.city)return false;const n=r.stops.map(s=>s.name),a=n.indexOf(d.from),z=n.indexOf(d.to);return(!d.from||a>=0)&&(!d.to||z>=0)&&(!d.from||!d.to||a<z)});
  if(path==='notices')return(db.notices||[]).slice(-3).reverse();
  if(path==='announce'){role('officer','admin');const t=String(d.text||'').trim().slice(0,200);need(t,'Write a message');(db.notices=db.notices||[]).push({text:t,time:Date.now()});save();return{ok:true}}
- if(path==='crowd'){const b=mine();need(['empty','moderate','full'].includes(d.level),'Invalid level');b.crowd=d.level;save();return{ok:true}}
+ if(path==='crowd'){const b=mine();need(['empty','moderate','full'].includes(d.level),'Invalid level');b.crowd=d.level;b.crowdAt=Date.now();save();return{ok:true}}
  if(path==='register'||path==='login'){
   const n=hits[ip]=(hits[ip]||[]).filter(t=>Date.now()-t<60000);need(n.length<10,'Too many attempts. Wait a minute');n.push(Date.now());
   const name=String(d.username||'').trim().toLowerCase(),pw=String(d.password||'');let x=db.users.find(x=>x.username===name);
@@ -79,6 +85,8 @@ function api(path,d,u,ip){
   const token=crypto.randomBytes(24).toString('hex');sessions[token]={id:x.id,exp:Date.now()+288e5};return{token,username:x.username,role:x.role}}
  if(path==='report'){const b=db.buses.find(b=>b.reg===plate(d.reg));need(b,'Enter a registered bus number');const text=String(d.text||'').trim().slice(0,300);need(text,'Describe the incident');need(u,'Log in to report');
   db.reports.push({id:id(),reg:b.reg,text,by:u.role,time:Date.now(),open:true,lat:Number.isFinite(d.lat)?d.lat:null,lng:Number.isFinite(d.lng)?d.lng:null});save();return{ok:true}}
+ if(path==='waiting'){need(u,'Log in to share this');need(db.routes.some(r=>r.stops.some(s=>s.name===d.stop)),'Unknown stop');db.demand=(db.demand||[]).filter(x=>Date.now()-x.time<60*864e5);
+  if(!db.demand.some(x=>x.by===u.id&&x.stop===d.stop&&Date.now()-x.time<6e5)){db.demand.push({stop:d.stop,by:u.id,missed:!!d.missed,time:Date.now()});save()}return{ok:true}}
  if(path==='driver')return view(mine());
  if(path==='journey'){const b=mine(),j=active(b);if(d.start&&!j)db.journeys.push({id:id(),busId:b.id,start:Date.now(),end:null});if(!d.start&&j)j.end=Date.now();save();return view(b)}
  if(path==='location'){const b=mine();addPoint(b,d.lat,d.lng,d.accuracy,d.time);return{ok:true}}
@@ -90,7 +98,7 @@ function api(path,d,u,ip){
   need(d.name&&stops.length>1&&stops.every(s=>s.name&&s.lat&&s.lng),'Need a name and 2+ lines: stop,lat,lng');db.routes.push({id:id(),name:String(d.name).slice(0,60),city:String(d.city||'').trim().slice(0,40),stops});save();return{ok:true}}
  if(path==='addBus'){role('admin');const reg=plate(d.reg);need(reg.length>5&&db.routes.some(r=>r.id===d.routeId),'Enter a valid number and route');need(!db.buses.some(b=>b.reg===reg),'Bus already registered');
   need(!d.driverId||db.users.some(x=>x.id===d.driverId&&x.role==='driver'),'Invalid driver');db.buses.forEach(b=>{if(b.driverId===d.driverId)b.driverId=null});
-  db.buses.push({id:id(),reg,type:String(d.type||'Bus').slice(0,30),routeId:d.routeId,driverId:d.driverId||null,passes:String(d.passes||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean),fare:d.fare?+d.fare:null,times:String(d.times||'').slice(0,100)});save();return{ok:true}}
+  db.buses.push({id:id(),reg,type:String(d.type||'Bus').slice(0,30),routeId:d.routeId,driverId:d.driverId||null,passes:String(d.passes||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean),fare:d.fare?+d.fare:null,times:String(d.times||'').slice(0,100),capacity:+d.capacity>0?+d.capacity:50});save();return{ok:true}}
  throw Error('Unknown request')}
 
 if(DEMO){const b=db.buses.find(b=>b.sim);let t=0;if(b){if(!active(b))db.journeys.push({id:id(),busId:b.id,start:Date.now(),end:null});
