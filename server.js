@@ -24,18 +24,6 @@ if(!db.users.length){
  save();
 }
 
-// Staff logins set in Render > Environment replace the stored ones at every start
-for(const role of ['admin','officer','driver']){
- const key=role.toUpperCase(),pw=process.env[key+'_PASSWORD']||'',name=(process.env[key+'_USERNAME']||'').trim().toLowerCase();
- if(!pw&&!name)continue;
- if(pw&&pw.length<8){console.log(key+'_PASSWORD ignored: use 8+ characters');continue}
- let u=db.users.find(x=>x.role===role);
- const want=name||(u?u.username:role);
- if(!/^[a-z0-9_]{3,20}$/.test(want)||db.users.some(x=>x!==u&&x.username===want)){console.log(key+'_USERNAME ignored: use a free name of 3-20 letters, numbers or _');continue}
- if(!u){if(pw)addUser(want,pw,role)}else{u.username=want;if(pw)u.pass=hash(pw)}
- save();
-}
-
 function dist(a,b){const k=111320,x=(b.lng-a.lng)*k*Math.cos(a.lat*Math.PI/180),y=(b.lat-a.lat)*k;return Math.hypot(x,y)}
 // nearest point on route: off = metres away, left = metres to destination
 function onRoute(p,s){let best={off:1e12,left:0},after=0;
@@ -79,11 +67,10 @@ function demandFor(b){const out={},now=Date.now(),r=db.routes.find(r=>r.id===b.r
  all.filter(x=>now-x.time>36e5&&hourIST(x.time)===hourIST(now)).forEach(x=>{const k=new Date(x.time+198e5).toDateString();days[k]=(days[k]||0)+1});
  const n=Object.values(days);out[s.name]={now:all.filter(x=>now-x.time<9e5).length,usual:n.length>=3?Math.round(n.reduce((a,c)=>a+c,0)/n.length):0}}return out}
 const sessions={},hits={};
-
 function api(path,d,u,ip){
  const role=(...r)=>need(u&&r.includes(u.role),'Not allowed');
  const mine=()=>{role('driver');const b=db.buses.find(b=>b.driverId===u.id);need(b,'No bus assigned');return b};
- if(path==='data'){const al=alerts();return db.buses.map(b=>({...view(b),passes:b.passes||[],fare:b.fare??null,times:b.times||'',capacity:b.capacity||50,occupancy:(b.sim||b.sample||Date.now()-b.crowdAt<18e5)?b.crowd||null:null,demand:demandFor(b),safety:al.filter(a=>a.reg===b.reg).length+db.reports.filter(r=>r.open&&r.reg===b.reg).length}))}
+ if(path==='data'){const al=alerts();return db.buses.map(b=>({...view(b),seen:(db.sightings||[]).filter(x=>x.reg===b.reg&&Date.now()-x.time<18e5).at(-1)||null,passes:b.passes||[],fare:b.fare??null,times:b.times||'',capacity:b.capacity||50,occupancy:(b.sim||b.sample||Date.now()-b.crowdAt<18e5)?b.crowd||null:null,demand:demandFor(b),safety:al.filter(a=>a.reg===b.reg).length+db.reports.filter(r=>r.open&&r.reg===b.reg).length}))}
  if(path==='search'){const b=db.buses.find(b=>b.reg===plate(d.reg));need(b,'This bus is not registered');return view(b)}
  if(path==='routes')return db.routes;
  if(path==='find')return db.buses.map(view).filter(b=>{const r=b.route;if(!r||(r.city||'')!==d.city)return false;const n=r.stops.map(s=>s.name),a=n.indexOf(d.from),z=n.indexOf(d.to);return(!d.from||a>=0)&&(!d.to||z>=0)&&(!d.from||!d.to||a<z)});
@@ -100,6 +87,10 @@ function api(path,d,u,ip){
   db.reports.push({id:id(),reg:b.reg,text,by:u.role,time:Date.now(),open:true,lat:Number.isFinite(d.lat)?d.lat:null,lng:Number.isFinite(d.lng)?d.lng:null});save();return{ok:true}}
  if(path==='waiting'){need(u,'Log in to share this');need(db.routes.some(r=>r.stops.some(s=>s.name===d.stop)),'Unknown stop');db.demand=(db.demand||[]).filter(x=>Date.now()-x.time<60*864e5);
   if(!db.demand.some(x=>x.by===u.id&&x.stop===d.stop&&Date.now()-x.time<6e5)){db.demand.push({stop:d.stop,by:u.id,missed:!!d.missed,time:Date.now()});save()}return{ok:true}}
+ if(path==='sighting'){need(u,'Log in to share this');const b=db.buses.find(b=>b.reg===plate(d.reg));need(b,'Unknown bus');const r=db.routes.find(r=>r.id===b.routeId);need(r&&r.stops.some(s=>s.name===d.stop),'Unknown stop');
+  const k='s'+u.id+b.id+!!d.nostop;need(!hits[k]||Date.now()-hits[k]>6e5,'Already recorded. Try again later');hits[k]=Date.now();
+  if(d.nostop)db.reports.push({id:id(),reg:b.reg,text:'Bus did not stop at '+d.stop,by:u.role,time:Date.now(),open:true,lat:null,lng:null});
+  else{db.sightings=(db.sightings||[]).slice(-200);db.sightings.push({reg:b.reg,stop:d.stop,time:Date.now()})}save();return{ok:true}}
  if(path==='driver')return view(mine());
  if(path==='journey'){const b=mine(),j=active(b);if(d.start&&!j)db.journeys.push({id:id(),busId:b.id,start:Date.now(),end:null});if(!d.start&&j)j.end=Date.now();save();return view(b)}
  if(path==='location'){const b=mine();addPoint(b,d.lat,d.lng,d.accuracy,d.time);return{ok:true}}
